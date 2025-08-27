@@ -1,0 +1,388 @@
+{% extends "base.html" %}
+
+{% block title %}FastRead - Velocidad {{ lesson.id }}{% endblock %}
+
+{% block content %}
+<div class="container mt-5">
+    <!-- Lesson Info -->
+    <div class="row mb-4">
+        <div class="col-12 text-center">
+            <h1 class="page-title">{{ lesson.title }}</h1>
+            <p class="page-subtitle">{{ lesson.subtitle }}</p>
+        </div>
+    </div>
+
+    <!-- Speed Reading Phase -->
+    <div id="speed-reading-phase" class="speed-reading-phase">
+        <div class="row">
+            <div class="col-12">
+                <!-- Speed Info -->
+                <div class="speed-info-container text-center mb-4">
+                    <div class="speed-display">
+                        <i class="fas fa-tachometer-alt me-2"></i>
+                        <span id="speed-text">{{ lesson.words_per_minute }}</span> palabras por minuto
+                    </div>
+                    <div class="progress-container">
+                        <div class="progress-bar-container">
+                            <div id="progress-bar" class="progress-bar"></div>
+                        </div>
+                        <div class="progress-text">
+                            <span id="current-word">0</span> / <span id="total-words">{{ lesson.word_count }}</span> palabras
+                        </div>
+                    </div>
+                </div>
+                
+                <!-- Speed Reading Display -->
+                <div class="speed-reading-container">
+                    <div id="word-display" class="word-display">
+                        <!-- Words will appear here one by one -->
+                    </div>
+                    <div class="text-center mt-4">
+                        <button id="start-speed-btn" class="btn custom-btn btn-lg">
+                            <i class="fas fa-play me-2"></i>Comenzar Lectura
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Summary Phase (initially hidden) -->
+    <div id="summary-phase" class="summary-phase" style="display: none;">
+        <div class="row">
+            <div class="col-12">
+                <h3 class="summary-title text-center mb-4">
+                    <i class="fas fa-edit me-2"></i>Resumen de lo que leíste
+                </h3>
+                
+                <form id="summary-form">
+                    <div class="summary-container mb-4">
+                        <label for="user-summary" class="form-label">Escribe todo lo que puedas recordar del texto que acabas de leer:</label>
+                        <textarea id="user-summary" name="user-summary" class="form-control summary-textarea" rows="10" placeholder="Escribe aquí tu resumen del texto..."></textarea>
+                    </div>
+                    
+                    <div class="text-center mt-4">
+                        <button type="submit" class="btn custom-btn btn-lg">
+                            <i class="fas fa-check me-2"></i>Enviar Resumen
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- Results Phase (initially hidden) -->
+    <div id="results-phase" class="results-phase" style="display: none;">
+        <div class="row">
+            <div class="col-12">
+                <div class="results-container">
+                    <h3 class="results-title text-center mb-4">
+                        <i class="fas fa-chart-line me-2"></i>Resultados del Análisis
+                    </h3>
+                    
+                    <div class="correlation-display text-center mb-4">
+                        <div class="correlation-circle">
+                            <span id="correlation-percentage">0%</span>
+                            <div class="correlation-label">Correlación con el texto original</div>
+                        </div>
+                    </div>
+                    
+                    <div class="analysis-section mb-4">
+                        <h4 class="analysis-title">
+                            <i class="fas fa-search me-2"></i>Análisis de tu respuesta
+                        </h4>
+                        <div id="analysis-content" class="analysis-content">
+                            <!-- Analysis will be inserted here -->
+                        </div>
+                    </div>
+                    
+                    <div class="original-text-section mb-4">
+                        <h4 class="original-text-title">
+                            <i class="fas fa-file-text me-2"></i>Texto Original Completo
+                        </h4>
+                        <div class="original-text-display">
+                            {{ lesson.text }}
+                        </div>
+                    </div>
+                    
+                    <div class="corrections-section mb-4">
+                        <h4 class="corrections-title">
+                            <i class="fas fa-lightbulb me-2"></i>Correcciones y Sugerencias
+                        </h4>
+                        <div id="corrections-content" class="corrections-content">
+                            <!-- Corrections will be inserted here -->
+                        </div>
+                    </div>
+                    
+                    <div class="text-center mt-4">
+                        <a href="{{ url_for('lecciones') }}" class="btn btn-outline-light me-3">
+                            <i class="fas fa-arrow-left me-2"></i>Volver a Lecciones
+                        </a>
+                        <button id="retry-speed-btn" class="btn custom-btn">
+                            <i class="fas fa-redo me-2"></i>Intentar de Nuevo
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+// Lesson data passed from Flask
+const lessonData = {{ lesson_json | safe }};
+
+// Speed reading variables
+let words = [];
+let currentWordIndex = 0;
+let wordsPerMinute = lessonData.words_per_minute;
+let wordInterval;
+let isReading = false;
+
+// DOM elements
+const speedReadingPhase = document.getElementById('speed-reading-phase');
+const summaryPhase = document.getElementById('summary-phase');
+const resultsPhase = document.getElementById('results-phase');
+const startSpeedBtn = document.getElementById('start-speed-btn');
+const wordDisplay = document.getElementById('word-display');
+const progressBar = document.getElementById('progress-bar');
+const currentWordSpan = document.getElementById('current-word');
+const summaryForm = document.getElementById('summary-form');
+const retrySpeedBtn = document.getElementById('retry-speed-btn');
+
+// Initialize
+function initializeLesson() {
+    // Split text into words
+    words = lessonData.text.trim().split(/\s+/);
+    
+    // Update total words count if needed
+    document.getElementById('total-words').textContent = words.length;
+}
+
+// Start speed reading function
+function startSpeedReading() {
+    isReading = true;
+    startSpeedBtn.style.display = 'none';
+    
+    // Calculate interval (milliseconds per word)
+    const intervalMs = (60 / wordsPerMinute) * 1000;
+    
+    currentWordIndex = 0;
+    
+    wordInterval = setInterval(() => {
+        if (currentWordIndex < words.length) {
+            // Display current word
+            wordDisplay.textContent = words[currentWordIndex];
+            
+            // Update progress
+            currentWordSpan.textContent = currentWordIndex + 1;
+            const progress = ((currentWordIndex + 1) / words.length) * 100;
+            progressBar.style.width = progress + '%';
+            
+            currentWordIndex++;
+        } else {
+            // Reading finished
+            clearInterval(wordInterval);
+            showSummaryPhase();
+        }
+    }, intervalMs);
+}
+
+// Show summary phase
+function showSummaryPhase() {
+    speedReadingPhase.style.display = 'none';
+    summaryPhase.style.display = 'block';
+    window.scrollTo(0, 0);
+}
+
+// Calculate text similarity (simple implementation)
+function calculateSimilarity(text1, text2) {
+    // Convert to lowercase and split into words
+    const words1 = text1.toLowerCase().split(/\s+/).filter(word => word.length > 0);
+    const words2 = text2.toLowerCase().split(/\s+/).filter(word => word.length > 0);
+    
+    // Count matching words
+    let matchingWords = 0;
+    words1.forEach(word => {
+        if (words2.includes(word)) {
+            matchingWords++;
+        }
+    });
+    
+    // Calculate percentage based on original text length
+    const totalWords = words1.length;
+    const similarity = totalWords > 0 ? (matchingWords / totalWords) * 100 : 0;
+    
+    return Math.round(similarity);
+}
+
+// Analyze user response
+function analyzeResponse(userText, originalText) {
+    const similarity = calculateSimilarity(originalText, userText);
+    
+    const originalWords = originalText.toLowerCase().split(/\s+/);
+    const userWords = userText.toLowerCase().split(/\s+/);
+    
+    const analysis = {
+        similarity: similarity,
+        userWordCount: userWords.length,
+        originalWordCount: originalWords.length,
+        missingConcepts: [],
+        extraConcepts: []
+    };
+    
+    // Simple analysis of key concepts
+    const keyWords = originalWords.filter(word => word.length > 4);
+    const mentionedKeyWords = keyWords.filter(word => userWords.includes(word));
+    const missingKeyWords = keyWords.filter(word => !userWords.includes(word));
+    
+    analysis.mentionedKeyWords = mentionedKeyWords;
+    analysis.missingKeyWords = missingKeyWords.slice(0, 5); // Limit to 5 for display
+    
+    return analysis;
+}
+
+// Generate corrections
+function generateCorrections(analysis, userText, originalText) {
+    let corrections = [];
+    
+    if (analysis.similarity < 30) {
+        corrections.push({
+            type: 'warning',
+            title: 'Comprensión baja',
+            text: 'Tu resumen capturó menos del 30% del contenido original. Intenta concentrarte más en las ideas principales mientras lees.'
+        });
+    } else if (analysis.similarity < 60) {
+        corrections.push({
+            type: 'info',
+            title: 'Comprensión moderada',
+            text: 'Captaste algunas ideas importantes, pero puedes mejorar prestando atención a más detalles del texto.'
+        });
+    } else {
+        corrections.push({
+            type: 'success',
+            title: 'Excelente comprensión',
+            text: 'Tu resumen demuestra una buena comprensión del texto original. ¡Sigue así!'
+        });
+    }
+    
+    if (analysis.missingKeyWords.length > 0) {
+        corrections.push({
+            type: 'info',
+            title: 'Conceptos importantes no mencionados',
+            text: `Conceptos clave que no incluyste: ${analysis.missingKeyWords.slice(0, 3).join(', ')}.`
+        });
+    }
+    
+    if (analysis.userWordCount < analysis.originalWordCount * 0.1) {
+        corrections.push({
+            type: 'warning',
+            title: 'Resumen muy breve',
+            text: 'Tu resumen es muy corto. Intenta recordar y escribir más detalles de lo que leíste.'
+        });
+    }
+    
+    return corrections;
+}
+
+// Handle summary submission
+summaryForm.addEventListener('submit', function(e) {
+    e.preventDefault();
+    
+    const userSummary = document.getElementById('user-summary').value.trim();
+    
+    if (userSummary.length < 10) {
+        alert('Por favor, escribe un resumen más detallado (al menos 10 caracteres).');
+        return;
+    }
+    
+    // Analyze the response
+    const analysis = analyzeResponse(userSummary, lessonData.text);
+    const corrections = generateCorrections(analysis, userSummary, lessonData.text);
+    
+    // Show results
+    showResults(analysis, corrections, userSummary);
+});
+
+// Show results function
+function showResults(analysis, corrections, userSummary) {
+    summaryPhase.style.display = 'none';
+    resultsPhase.style.display = 'block';
+    
+    // Update correlation percentage
+    document.getElementById('correlation-percentage').textContent = analysis.similarity + '%';
+    
+    // Update correlation circle color based on percentage
+    const correlationCircle = document.querySelector('.correlation-circle');
+    if (analysis.similarity >= 70) {
+        correlationCircle.style.background = 'linear-gradient(145deg, #4caf50, #66bb6a)';
+    } else if (analysis.similarity >= 40) {
+        correlationCircle.style.background = 'linear-gradient(145deg, #ff9800, #ffb74d)';
+    } else {
+        correlationCircle.style.background = 'linear-gradient(145deg, #f44336, #ef5350)';
+    }
+    
+    // Generate analysis content
+    const analysisContainer = document.getElementById('analysis-content');
+    analysisContainer.innerHTML = `
+        <div class="analysis-item">
+            <p><strong>Palabras en tu resumen:</strong> ${analysis.userWordCount}</p>
+            <p><strong>Palabras en el texto original:</strong> ${analysis.originalWordCount}</p>
+            <p><strong>Conceptos clave mencionados:</strong> ${analysis.mentionedKeyWords.length}</p>
+        </div>
+    `;
+    
+    // Generate corrections content
+    const correctionsContainer = document.getElementById('corrections-content');
+    correctionsContainer.innerHTML = '';
+    
+    corrections.forEach(correction => {
+        const correctionDiv = document.createElement('div');
+        correctionDiv.className = `correction-item ${correction.type}`;
+        correctionDiv.innerHTML = `
+            <h6 class="correction-title">
+                <i class="fas ${correction.type === 'success' ? 'fa-check-circle' : correction.type === 'warning' ? 'fa-exclamation-triangle' : 'fa-info-circle'} me-2"></i>
+                ${correction.title}
+            </h6>
+            <p class="correction-text">${correction.text}</p>
+        `;
+        correctionsContainer.appendChild(correctionDiv);
+    });
+    
+    window.scrollTo(0, 0);
+}
+
+// Retry function
+function retryLesson() {
+    // Reset variables
+    currentWordIndex = 0;
+    isReading = false;
+    
+    // Clear intervals
+    if (wordInterval) {
+        clearInterval(wordInterval);
+    }
+    
+    // Reset UI
+    wordDisplay.textContent = '';
+    progressBar.style.width = '0%';
+    currentWordSpan.textContent = '0';
+    startSpeedBtn.style.display = 'block';
+    document.getElementById('user-summary').value = '';
+    
+    // Show speed reading phase
+    resultsPhase.style.display = 'none';
+    summaryPhase.style.display = 'none';
+    speedReadingPhase.style.display = 'block';
+    
+    window.scrollTo(0, 0);
+}
+
+// Event listeners
+startSpeedBtn.addEventListener('click', startSpeedReading);
+retrySpeedBtn.addEventListener('click', retryLesson);
+
+// Initialize when page loads
+initializeLesson();
+</script>
+{% endblock %}
